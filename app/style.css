@@ -80,19 +80,47 @@ h1 { font-size: 38px; line-height: 1.12; margin: 0 0 12px; color: var(--green-90
 .page-head { padding: 6px 0 4px; }
 .page-head h1 { font-size: 32px; }
 
-/* KPI grid */
-.kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 24px 0; }
+/* KPI grid: 4-column bento on desktop (flagship spans 2), 2-up on phones.
+   minmax(0, 1fr) + min-width: 0 so a long nowrap badge can never blow the
+   grid wider than the viewport (it wraps under the value instead). */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 24px 0; }
 .kpi {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; text-decoration: none; color: var(--ink);
-  display: flex; flex-direction: column; gap: 2px;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
   border-top: 4px solid var(--green-700);
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 .kpi:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(11, 61, 46, 0.12); }
 .kpi-label { font-size: 13px; color: var(--muted); }
-.kpi-value { font-size: 30px; font-weight: 800; color: var(--green-900); letter-spacing: -0.5px; }
+.kpi-value { font-size: 30px; font-weight: 800; color: var(--green-900); letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
 .kpi-sub { font-size: 13px; color: var(--muted); }
+/* KPI delta badge + provenance + sparkline (ONS-style KPI anatomy). */
+.kpi-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.kpi-top .kpi-label { min-width: 0; }
+.kpi-value-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.kpi-spark { display: block; width: 100%; max-width: 150px; height: auto; margin-top: 8px; }
+.kpi-src { font-size: 11.5px; color: var(--muted); letter-spacing: 0.4px; white-space: nowrap; }
+.delta {
+  display: inline-block; font-size: 12px; font-weight: 700; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px; font-variant-numeric: tabular-nums;
+}
+.delta.good { background: #dcf0e6; color: #0b5c3f; }
+.delta.warn { background: #f6e8c8; color: #7a5410; }
+.delta.neutral { background: #eef1ee; color: var(--muted); }
+/* Flagship KPI: 2 columns wide in the 4-column bento grid. */
+.kpi-flagship { grid-column: span 2; flex-direction: row; align-items: center; gap: 18px; flex-wrap: wrap; border-top-width: 6px; }
+.kpi-flagship .kpi-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.kpi-flagship .kpi-value { font-size: 40px; }
+.kpi-flagship .kpi-spark { margin-top: 0; flex-shrink: 0; max-width: 180px; }
+/* Trust pill in the hero: what was verified and where from — no fake seal. */
+.trust-pill {
+  display: inline-block; background: var(--green-100); color: var(--green-900);
+  border: 1px solid #c4d8cd; border-radius: 999px; padding: 3px 12px;
+  font-size: 12.5px; font-weight: 700;
+}
+/* Source line under each chart figure. */
+.chart-src { display: inline-block; margin: 10px 0 0 12px; font-size: 12.5px; color: var(--muted); }
 
 /* Cards and grids */
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
@@ -115,8 +143,11 @@ h1 { font-size: 38px; line-height: 1.12; margin: 0 0 12px; color: var(--green-90
 .chart { width: 100%; height: auto; display: block; }
 .chart .grid { stroke: #e7ece8; stroke-width: 1; }
 .chart .zero { stroke: #9aa8a0; stroke-width: 1.2; }
-.chart .axis { fill: var(--muted); font-size: 11px; }
-.chart .value { fill: var(--ink); font-size: 11.5px; font-weight: 600; }
+.chart .axis { fill: var(--muted); font-size: 12px; }
+.chart .value { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.chart .band { fill: rgba(18, 128, 95, 0.09); }
+.chart .band-edge { stroke: var(--green-600); stroke-width: 1; stroke-dasharray: 5 4; }
+.chart .band-label { fill: var(--green-700); font-size: 11.5px; font-weight: 700; }
 .chart .line { stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
 .chart .line.proj { stroke-dasharray: 6 5; }
 .chart .dot { stroke: #fff; stroke-width: 1.5; }
@@ -200,7 +231,8 @@ th.sorted-desc::after { content: " ↓"; }
 @media (max-width: 760px) {
   h1 { font-size: 29px; }
   .page-head h1 { font-size: 26px; }
-  .kpi-grid { grid-template-columns: 1fr 1fr; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi-flagship { grid-column: 1 / -1; }
   .grid-2 { grid-template-columns: 1fr; }
   #menu-toggle { display: block; }
   #nav {
@@ -216,7 +248,12 @@ th.sorted-desc::after { content: " ↓"; }
   .kpi-value { font-size: 25px; }
 }
 @media (max-width: 420px) {
-  .kpi-grid { grid-template-columns: 1fr; }
+  /* Bento on small phones: flagship stays full-width, other KPIs stay 2-up
+     with a smaller value so "Rp23.821,1 T" still fits without overflow. */
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi { padding: 12px 13px; }
+  .kpi-value { font-size: 20px; }
+  .kpi-flagship .kpi-value { font-size: 30px; }
 }
 
 /* Peta ubin provinsi (halaman Daerah): ubin SVG + legenda HTML. */
@@ -225,3 +262,23 @@ th.sorted-desc::after { content: " ↓"; }
 .map-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; }
 .tile-map { width: 100%; height: auto; display: block; }
 .tile-map text { font-family: inherit; }
+.tile-map g[data-province] { cursor: pointer; }
+.tile-map g[data-province]:hover rect { stroke: var(--green-900); stroke-width: 2; }
+.tile-map g.tile-selected rect { stroke: var(--amber); stroke-width: 3; }
+/* Metric toggle for the tile map (penduduk / kepadatan — both from data.js). */
+.map-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin-bottom: 12px; }
+.map-toggle button {
+  background: #fff; border: 0; padding: 7px 14px; font-size: 13px; cursor: pointer; color: var(--muted);
+}
+.map-toggle button.active { background: var(--green-700); color: #fff; font-weight: 700; }
+/* Selected-province profile card under the map. */
+.prov-profile { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.prov-profile h3 { margin: 0 0 4px; font-size: 18px; color: var(--green-900); }
+.prov-profile p { margin: 0 0 10px; font-size: 13.5px; color: var(--muted); }
+.prov-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.prov-stat { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.prov-stat span { display: block; font-size: 12px; color: var(--muted); }
+.prov-stat strong { display: block; font-size: 18px; color: var(--green-900); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .prov-stats { grid-template-columns: 1fr 1fr; }
+}

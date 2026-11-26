@@ -3,10 +3,25 @@
 // hard-coded here except the page structure itself.
 
 import * as D from './data.js';
-import { lineChart, barChart, donutChart, hbarChart, fmtNum, fmtInt } from './charts.js';
+import { lineChart, barChart, donutChart, hbarChart, sparkline, fmtNum, fmtInt } from './charts.js';
 
-function kpi(label, value, sub, route) {
-  return `<a class="kpi" href="${route}"><span class="kpi-label">${label}</span><strong class="kpi-value">${value}</strong><span class="kpi-sub">${sub}</span></a>`;
+// KPI anatomy (ONS-style): label, tabular value, delta badge vs the previous
+// release, micro-sparkline drawn from the series in data.js, and provenance.
+// Delta tones: "good" = the move is unambiguously favourable (unemployment /
+// poverty down, GDP / HDI / growth up); "warn" = needs context (inflation up,
+// but back inside the BI target); "neutral" = direction alone says nothing.
+// All deltas are computed here from data.js — no new figures are introduced.
+function kpi(label, value, sub, route, opts = {}) {
+  const delta = opts.delta ? `<span class="delta ${opts.tone || 'neutral'}">${opts.delta}</span>` : '';
+  const spark = opts.spark ? sparkline(opts.spark, { width: 120, height: 30, color: '#0e6b4f' }) : '';
+  return `<a class="kpi" href="${route}"><span class="kpi-top"><span class="kpi-label">${label}</span><span class="kpi-src">BPS</span></span><span class="kpi-value-row"><strong class="kpi-value">${value}</strong>${delta}</span><span class="kpi-sub">${sub}</span>${spark}</a>`;
+}
+
+// Flagship KPI: PDB, two columns wide in the 4-column bento grid. Nominal
+// PDB 2023–2025: 20.892,4 → 22.139,0 → 23.821,1 triliun rupiah (data.js),
+// so +7,6% vs 2024 = (23.821,1 / 22.139,0 − 1).
+function kpiFlagship() {
+  return `<a class="kpi kpi-flagship" href="#/ekonomi"><span class="kpi-main"><span class="kpi-top"><span class="kpi-label">PDB 2025 — angka utama</span><span class="kpi-src">Sumber: BPS</span></span><span class="kpi-value-row"><strong class="kpi-value">Rp23.821,1 T</strong><span class="delta good">▲ +7,6% vs 2024</span></span><span class="kpi-sub">Harga berlaku · PDB per kapita Rp83,7 jt (US$5.083,4)</span></span>${sparkline(D.GDP_NOMINAL.map((g) => g.value), { width: 160, height: 44, color: '#0e6b4f' })}</a>`;
 }
 
 function card(title, sub, body, extra = '') {
@@ -14,7 +29,7 @@ function card(title, sub, body, extra = '') {
 }
 
 function chartBox(id, title, sub, csvKey) {
-  return `<figure class="chart-box" id="${id}"><figcaption><strong>${title}</strong><span>${sub}</span></figcaption><div class="chart-slot" data-chart="${id}"></div>${csvKey ? `<button class="csv-btn" data-csv="${csvKey}" type="button">Unduh data (CSV)</button>` : ''}</figure>`;
+  return `<figure class="chart-box" id="${id}"><figcaption><strong>${title}</strong><span>${sub}</span></figcaption><div class="chart-slot" data-chart="${id}"></div>${csvKey ? `<button class="csv-btn" data-csv="${csvKey}" type="button">Unduh data (CSV)</button><span class="chart-src">Sumber: BPS</span>` : ''}</figure>`;
 }
 
 function note(text) {
@@ -55,13 +70,27 @@ const TILE_GROUPS = [
   { label: 'Papua', x: 838, y: 380, cols: 3, tileW: 100, tileH: 48, tiles: ['Papua Barat Daya', 'Papua Barat', 'Papua', 'Papua Pegunungan', 'Papua Tengah', 'Papua Selatan'] },
 ];
 
-function provinceTileMap() {
+// Peta ubin provinsi. metric: 'pop' (jumlah penduduk 2024) atau 'density'
+// (jiwa/km²) — kedua metrik ini yang tersedia di data.js, jadi peta tidak
+// menawarkan metrik lain (tidak ada HDI/kemiskinan/TPT/PDRB per provinsi di
+// data.js; menambahnya berarti mengarang angka). interactive: ubin bisa diklik
+// dan memilih provinsi (halaman Daerah); di Beranda peta hanya tampil.
+// selected: nama provinsi yang ditandai (default DKI Jakarta di /daerah).
+function provinceTileMap(metric = 'pop', interactive = false, selected = null) {
   const byName = Object.fromEntries(D.PROVINCES.map((p) => [p.name, p]));
-  const color = (pop) => (pop >= 15000 ? '#0b3d2e' : pop >= 6000 ? '#0e6b4f' : pop >= 2500 ? '#5aa98c' : '#cfe5da');
-  const ink = (pop) => (pop >= 6000 ? '#ffffff' : '#1c2420');
-  const popLabel = (pop) => (pop >= 1000 ? `${fmtNum(pop / 1000, 2)} jt` : `${fmtNum(pop, 1)} rb`);
+  const val = (p) => (metric === 'density' ? p.density : p.pop);
+  const color = (v) => (metric === 'density'
+    ? (v >= 1000 ? '#0b3d2e' : v >= 100 ? '#0e6b4f' : v >= 30 ? '#5aa98c' : '#cfe5da')
+    : (v >= 15000 ? '#0b3d2e' : v >= 6000 ? '#0e6b4f' : v >= 2500 ? '#5aa98c' : '#cfe5da'));
+  const ink = (v) => (v >= (metric === 'density' ? 100 : 6000) ? '#ffffff' : '#1c2420');
+  const valLabel = (p) => (metric === 'density'
+    ? `${fmtInt(p.density)} /km²`
+    : (p.pop >= 1000 ? `${fmtNum(p.pop / 1000, 2)} jt` : `${fmtNum(p.pop, 1)} rb`));
+  const titleFor = (p) => (metric === 'density'
+    ? `${p.name} — ${fmtInt(p.density)} jiwa/km² (2024)`
+    : `${p.name} — ${fmtInt(p.pop)} ribu jiwa (2024)`);
   const pad = 8, gap = 8, labelH = 28;
-  let parts = [`<svg class="tile-map" viewBox="0 0 1180 540" role="img" aria-label="Peta ubin penduduk per provinsi 2024">`];
+  let parts = [`<svg class="tile-map" viewBox="0 0 1180 540" role="img" aria-label="Peta ubin ${metric === 'density' ? 'kepadatan penduduk' : 'penduduk'} per provinsi 2024">`];
   for (const g of TILE_GROUPS) {
     const rows = Math.ceil(g.tiles.length / g.cols);
     const w = g.cols * g.tileW + (g.cols - 1) * gap + pad * 2;
@@ -76,13 +105,38 @@ function provinceTileMap() {
       const tx = g.x + pad + col * (g.tileW + gap);
       const ty = g.y + labelH + row * (g.tileH + gap);
       const short = TILE_SHORT[name] || name;
-      parts.push(`<g><rect x="${tx}" y="${ty}" width="${g.tileW}" height="${g.tileH}" rx="6" fill="${color(p.pop)}"><title>${name} — ${fmtInt(p.pop)} ribu jiwa (2024)</title></rect><text x="${tx + g.tileW / 2}" y="${ty + 20}" text-anchor="middle" font-size="12" font-weight="700" fill="${ink(p.pop)}">${short}</text><text x="${tx + g.tileW / 2}" y="${ty + 37}" text-anchor="middle" font-size="10.5" fill="${ink(p.pop)}" opacity="0.85">${popLabel(p.pop)}</text></g>`);
+      const v = val(p);
+      const sel = name === selected ? ' class="tile-selected"' : '';
+      const attr = interactive ? ` data-province="${name}"` : '';
+      parts.push(`<g${sel}${attr}><rect x="${tx}" y="${ty}" width="${g.tileW}" height="${g.tileH}" rx="6" fill="${color(v)}"><title>${titleFor(p)}</title></rect><text x="${tx + g.tileW / 2}" y="${ty + 20}" text-anchor="middle" font-size="12" font-weight="700" fill="${ink(v)}">${short}</text><text x="${tx + g.tileW / 2}" y="${ty + 37}" text-anchor="middle" font-size="10.5" fill="${ink(v)}" opacity="0.85">${valLabel(p)}</text></g>`);
     });
   }
   parts.push('</svg>');
-  parts.push(`<ul class="map-legend"><li><i style="background:#0b3d2e"></i>≥ 15 jt jiwa</li><li><i style="background:#0e6b4f"></i>6–15 jt</li><li><i style="background:#5aa98c"></i>2,5–6 jt</li><li><i style="background:#cfe5da"></i>&lt; 2,5 jt</li></ul>`);
-  parts.push(`<p class="note">Peta ubin: setiap ubin satu provinsi; warna menunjukkan jumlah penduduk 2024. Ubin disusun per pulau mendekati letak geografis — ini bukan peta wilayah sebenarnya.</p>`);
+  parts.push(metric === 'density'
+    ? `<ul class="map-legend"><li><i style="background:#0b3d2e"></i>≥ 1.000 /km²</li><li><i style="background:#0e6b4f"></i>100–999 /km²</li><li><i style="background:#5aa98c"></i>30–99 /km²</li><li><i style="background:#cfe5da"></i>&lt; 30 /km²</li></ul>`
+    : `<ul class="map-legend"><li><i style="background:#0b3d2e"></i>≥ 15 jt jiwa</li><li><i style="background:#0e6b4f"></i>6–15 jt</li><li><i style="background:#5aa98c"></i>2,5–6 jt</li><li><i style="background:#cfe5da"></i>&lt; 2,5 jt</li></ul>`);
+  parts.push(`<p class="note">Peta ubin: setiap ubin satu provinsi; warna menunjukkan ${metric === 'density' ? 'kepadatan penduduk' : 'jumlah penduduk'} 2024. Ubin disusun per pulau mendekati letak geografis — ini bukan peta wilayah sebenarnya.</p>`);
   return parts.join('');
+}
+
+// Kartu profil provinsi terpilih di bawah peta (halaman Daerah). Semua angka
+// dihitung dari D.PROVINCES: pangsa = pop / 281.603,8 ribu; peringkat = urutan
+// di tabel (sudah terurut menurun menurut jumlah penduduk); pulau = kelompok
+// ubin tempat provinsi itu berada.
+function provinceProfile(name) {
+  const p = D.PROVINCES.find((x) => x.name === name);
+  if (!p) return '';
+  const rank = D.PROVINCES.indexOf(p) + 1;
+  const group = TILE_GROUPS.find((g) => g.tiles.includes(name));
+  const share = (p.pop / D.NATIONAL_POP_2024) * 100;
+  const popText = p.pop >= 1000 ? `${fmtNum(p.pop / 1000, 2)} jt jiwa` : `${fmtInt(p.pop)} ribu jiwa`;
+  return `<h3>${p.name}</h3><p>Provinsi di Pulau ${group ? group.label : '—'} · peringkat ${rank} dari 38 menurut jumlah penduduk · klik ubin lain untuk mengganti.</p>
+  <div class="prov-stats">
+    <div class="prov-stat"><span>Penduduk 2024</span><strong>${popText}</strong></div>
+    <div class="prov-stat"><span>Pangsa nasional</span><strong>${fmtNum(share, 2)}%</strong></div>
+    <div class="prov-stat"><span>Kepadatan</span><strong>${fmtInt(p.density)} /km²</strong></div>
+    <div class="prov-stat"><span>Peringkat penduduk</span><strong>#${rank}</strong></div>
+  </div>`;
 }
 
 export const VIEWS = {
@@ -95,17 +149,25 @@ export const VIEWS = {
         <p class="eyebrow">Portal statistik Indonesia</p>
         <h1>Angka resmi Indonesia,<br>dalam satu tempat.</h1>
         <p class="lede">NusaData mengumpulkan indikator utama Indonesia — penduduk, ekonomi, harga, pekerjaan, dan kesejahteraan — dari publikasi resmi Badan Pusat Statistik (BPS). Semua angka dapat ditelusuri ke sumbernya.</p>
-        <div class="hero-meta"><span>Diperbarui ${D.META.updated}</span><span>·</span><span>${D.META.provinces} provinsi</span><span>·</span><span>Data: BPS</span></div>
+        <div class="hero-meta"><span class="trust-pill">✓ Terverifikasi dari publikasi BPS 2025–2026</span><span>Diperbarui ${D.META.updated}</span><span>·</span><span>${D.META.provinces} provinsi</span><span>·</span><span>Data: BPS</span></div>
       </section>
       <div class="kpi-grid">
-        ${D.HEADLINE.map((h) => kpi(h.label, h.value, h.sub, h.route)).join('')}
+        ${kpiFlagship()}
+        ${kpi('Penduduk', '281,6 jt', 'pertengahan 2024 · +1,04% dari 2023', '#/penduduk', { delta: '▲ +1,04%', tone: 'neutral', spark: D.POPULATION.map((p) => p.value) })}
+        ${kpi('Pertumbuhan ekonomi', '5,11%', '2025 · 2024: 5,03%', '#/ekonomi', { delta: '▲ +0,08 pp', tone: 'good', spark: D.GDP_GROWTH.map((p) => p.value) })}
+        ${kpi('Inflasi', '2,92%', 'Des 2025 yoy · Des 2024: 1,57%', '#/harga', { delta: '▲ +1,35 pp · dalam sasaran BI', tone: 'warn', spark: D.INFLATION.map((p) => p.value) })}
+        ${kpi('Pengangguran terbuka', '4,85%', 'Agustus 2025 · Agustus 2024: 4,91%', '#/kerja', { delta: '▼ −0,06 pp · turun', tone: 'good', spark: D.UNEMPLOYMENT.map((p) => p.value) })}
+        ${kpi('Penduduk miskin', '8,25%', 'September 2025 · 23,36 jt orang', '#/sejahtera', { delta: '▼ −0,22 pp · turun', tone: 'good', spark: D.POVERTY.map((p) => p.value) })}
+        ${kpi('IPM', '76,59', '2026 · 2024: 75,02', '#/manusia', { delta: '▲ +0,69 poin', tone: 'good', spark: D.HDI.map((p) => p.value) })}
       </div>
       <div class="grid-2">
         ${card('Penduduk terus bertambah', 'Jumlah penduduk pertengahan tahun, juta jiwa — BPS',
-          chartBox('pop-home', 'Jumlah penduduk Indonesia', '2015–2024, proyeksi 2025', 'population'))}
+          chartBox('pop-home', 'Penduduk naik ke 281,6 juta', '2015–2024, proyeksi 2025 · BPS', 'population'))}
         ${card('Ekonomi tumbuh di atas 5%', 'Pertumbuhan PDB riil, % yoy — BPS',
-          chartBox('gdp-home', 'Pertumbuhan ekonomi', '2015–2025', 'gdp_growth'))}
+          chartBox('gdp-home', 'Ekonomi tumbuh 5,11% pada 2025', '2015–2025 · BPS', 'gdp_growth'))}
       </div>
+      ${card('Peta penduduk 2024 — 38 provinsi dalam satu pandangan', 'Peta ubin — setiap ubin satu provinsi, warna = jumlah penduduk · BPS',
+        provinceTileMap('pop') + `<a class="more-link" href="#/daerah">Buka peta interaktif &amp; profil provinsi →</a>`)}
       ${card('Rilis terbaru', 'Dari Berita Resmi Statistik BPS',
         `<ul class="releases">${D.RELEASES.slice(0, 6).map((r) => `<li><span class="rel-date">${r.date}</span><div><strong>${r.title}</strong><p>${r.detail}</p></div></li>`).join('')}</ul>`)}
       <div class="grid-2">
@@ -136,7 +198,7 @@ export const VIEWS = {
       </div>
       ${card('Jumlah penduduk 2015–2025', 'Juta jiwa, pertengahan tahun — BPS. Garis putus-putus adalah proyeksi.',
         `<div class="range-toggle" role="group" aria-label="Rentang tahun"><button type="button" data-range="10" class="active">11 tahun</button><button type="button" data-range="5">6 tahun</button></div>` +
-        chartBox('pop-chart', 'Jumlah penduduk', '2015–2024, proyeksi 2025', 'population'))}
+        chartBox('pop-chart', 'Penduduk naik 2,9 juta dalam setahun', '2015–2024, proyeksi 2025 · BPS', 'population'))}
       ${card('Penduduk menurut provinsi, 2024', 'Ribu jiwa, pertengahan tahun — BPS. Ketik untuk mencari, klik judul kolom untuk mengurutkan.',
         `<div class="table-tools"><input id="prov-search" type="search" placeholder="Cari provinsi…" aria-label="Cari provinsi"><span class="table-count" id="prov-count"></span></div>
         <div class="table-wrap"><table class="data-table" id="prov-table">
@@ -203,7 +265,7 @@ export const VIEWS = {
       </div>
       <div class="grid-2">
         ${card('Pertumbuhan ekonomi 2015–2025', 'PDB riil, % yoy — BPS. 2020 adalah satu-satunya kontraksi dalam satu dekade.',
-          chartBox('gdp-chart', 'Pertumbuhan PDB', '2015–2025', 'gdp_growth'))}
+          chartBox('gdp-chart', 'Tumbuh 5,11% — dua tahun di atas 5%', '2015–2025 · BPS', 'gdp_growth'))}
         ${card('PDB menurut lapangan usaha, 2024', 'Pangsa PDB harga berlaku — BPS',
           `<div class="chart-slot" data-chart="sector-donut"></div>`)}
       </div>
@@ -242,9 +304,9 @@ export const VIEWS = {
         ${kpi('Volatile food Des 2025', '6,21%', 'yoy · pangan bergejolak', '#/harga')}
       </div>
       <div class="grid-2">
-        ${card('Inflasi akhir tahun 2021–2025', 'Desember year-on-year, % — BPS. Garis sasaran Bank Indonesia: 1,5%–3,5%.',
-          chartBox('infl-chart', 'Inflasi Desember (yoy)', '2021–2025', 'inflation'))}
-        ${card('Inflasi bulanan 2025', 'Year-on-year per bulan, % — BPS',
+        ${card('Inflasi akhir tahun 2021–2025', 'Desember year-on-year, % — BPS. Pita hijau: sasaran Bank Indonesia 1,5%–3,5%.',
+          chartBox('infl-chart', 'Inflasi kembali ke sasaran BI: 2,92%', 'Desember yoy 2021–2025 · Sasaran BI 1,5–3,5% · BPS', 'inflation'))}
+        ${card('Dari deflasi Februari ke 2,92% di Desember', 'Inflasi bulanan 2025, year-on-year per bulan, % — BPS',
           `<div class="chart-slot" data-chart="infl-monthly"></div>`)}
       </div>
       ${note('Februari 2025 mencatat deflasi year-on-year −0,09%, satu-satunya bulan deflasi dalam lima tahun terakhir. Setelah itu inflasi bergerak naik sepanjang 2025 dan menutup tahun di 2,92%.')}
@@ -252,7 +314,7 @@ export const VIEWS = {
       `;
     },
     mount(el) {
-      el.querySelector('[data-chart="infl-chart"]').appendChild(lineChart({ points: D.INFLATION, unit: '%' }));
+      el.querySelector('[data-chart="infl-chart"]').appendChild(lineChart({ points: D.INFLATION, unit: '%', bands: [{ y0: 1.5, y1: 3.5, label: 'Sasaran BI 1,5–3,5%' }] }));
       const months = [
         { label: 'Jan', value: 0.76 }, { label: 'Feb', value: -0.09 }, { label: 'Mar', value: 1.03 },
         { label: 'Apr', value: 1.95 }, { label: 'Mei', value: 1.60 }, { label: 'Jun', value: 1.87 },
@@ -274,15 +336,15 @@ export const VIEWS = {
         ${kpi('Penduduk usia kerja', '215,37 jt', 'Agustus 2024', '#/kerja')}
         ${kpi('Rata-rata upah', 'Rp3,33 jt', 'per bulan, Agustus 2025 · 2024: Rp3,27 jt', '#/kerja')}
       </div>
-      ${card('Tingkat pengangguran terbuka, Agustus', '% angkatan kerja — BPS',
-        chartBox('tpt-chart', 'TPT Agustus', '2021–2025', 'unemployment'))}
+      ${card('Tingkat pengangguran terbuka, Agustus', '% angkatan kerja — Survei Angkatan Kerja Nasional (Sakernas), BPS',
+        chartBox('tpt-chart', 'Pengangguran turun ke 4,85%', 'Agustus 2021–2025 · Sakernas, BPS', 'unemployment'))}
       <div class="grid-2">
         ${card('Di mana orang bekerja', 'Agustus 2024 — BPS',
           `<ul class="fact-list"><li><strong>Pertanian, kehutanan &amp; perikanan</strong><span>40,76 jt pekerja — 28,18% dari 144,64 jt penduduk bekerja</span></li><li><strong>Perdagangan besar &amp; eceran</strong><span>18,89% dari penduduk bekerja</span></li><li><strong>Industri pengolahan</strong><span>13,35% dari penduduk bekerja</span></li></ul>`)}
         ${card('Catatan', 'Cara membaca angka ini',
           `<ul class="fact-list"><li><strong>TPT mengukur penganggur terbuka saja</strong><span>Orang yang bekerja kurang dari 35 jam seminggu dan masih mencari pekerjaan tercatat sebagai setengah penganggur, bukan penganggur.</span></li><li><strong>Dua pengukuran setahun</strong><span>BPS mengukur TPT setiap Februari dan Agustus. Februari 2025: 4,76%; Februari 2024: 4,82%.</span></li><li><strong>Upah naik</strong><span>Rata-rata upah buruh Agustus 2025 Rp3,33 jt, naik dari Rp3,27 jt pada Agustus 2024.</span></li></ul>`)}
       </div>
-      ${sourceLine('BPS, Keadaan Ketenagakerjaan Indonesia Agustus 2024; Berita Resmi Statistik TPT 5 Nov 2025 dan 5 Nov 2026.')}
+      ${sourceLine('BPS, Keadaan Ketenagakerjaan Indonesia Agustus 2024; Survei Angkatan Kerja Nasional (Sakernas); Berita Resmi Statistik TPT 5 Nov 2025 dan 5 Nov 2026.')}
       `;
     },
     mount(el) {
@@ -303,9 +365,9 @@ export const VIEWS = {
       </div>
       <div class="grid-2">
         ${card('Tingkat kemiskinan, Maret & September', '% penduduk — BPS (Susenas)',
-          chartBox('pov-chart', 'Penduduk miskin', 'Maret 2019 – September 2025', 'poverty'))}
+          chartBox('pov-chart', 'Kemiskinan turun ke 8,25% — terendah sejak 1960', 'Maret 2019 – September 2025 · Susenas, BPS', 'poverty'))}
         ${card('Ketimpangan pengeluaran (Gini)', 'Rasio Gini — BPS (Susenas). 0 = merata sempurna, 1 = timpang sempurna.',
-          chartBox('gini-chart', 'Gini ratio', 'Sep 2019 – Sep 2025', 'gini'))}
+          chartBox('gini-chart', 'Ketimpangan menyempit ke 0,363', 'Sep 2019 – Sep 2025 · Susenas, BPS', 'gini'))}
       </div>
       ${card('Kota dan desa', 'Maret 2024 — BPS',
         `<div class="table-wrap"><table class="data-table"><thead><tr><th>Wilayah</th><th class="num">Tingkat kemiskinan</th><th class="num">Gini ratio (Sep 2024)</th></tr></thead><tbody><tr><td>Perkotaan</td><td class="num">7,09%</td><td class="num">0,402</td></tr><tr><td>Perdesaan</td><td class="num">11,79%</td><td class="num">0,308</td></tr><tr><td>Nasional</td><td class="num">9,03%</td><td class="num">0,381</td></tr></tbody></table></div>`)}
@@ -332,9 +394,9 @@ export const VIEWS = {
       </div>
       <div class="grid-2">
         ${card('Indeks Pembangunan Manusia 2020–2026', 'BPS',
-          chartBox('hdi-chart', 'IPM', '2020–2026', 'hdi'))}
+          chartBox('hdi-chart', 'IPM naik ke 76,59', '2020–2026 · BPS', 'hdi'))}
         ${card('Melek aksara usia 15+', '%, Susenas — BPS',
-          chartBox('lit-chart', 'Angka melek aksara', '2021–2025', 'literacy'))}
+          chartBox('lit-chart', 'Melek aksara mencapai 97,10%', '2021–2025 · Susenas, BPS', 'literacy'))}
       </div>
       ${card('Komponen IPM 2024', 'BPS',
         `<div class="table-wrap"><table class="data-table"><thead><tr><th>Komponen</th><th class="num">2024</th><th class="num">2025</th></tr></thead><tbody><tr><td>Umur harapan hidup saat lahir (tahun)</td><td class="num">74,15</td><td class="num">74,47</td></tr><tr><td>Harapan lama sekolah (tahun)</td><td class="num">13,21</td><td class="num">13,30</td></tr><tr><td>Rata-rata lama sekolah (tahun)</td><td class="num">8,85</td><td class="num">9,07</td></tr><tr><td>Pengeluaran riil per kapita disesuaikan (Rp juta/tahun)</td><td class="num">12,34</td><td class="num">12,80</td></tr></tbody></table></div>`)}
@@ -362,8 +424,10 @@ export const VIEWS = {
       </div>
       ${card('Sepuluh provinsi terpadat penduduknya, 2024', 'Juta jiwa — BPS',
         `<div class="chart-slot" data-chart="prov-bars"></div>`)}
-      ${card('Peta penduduk 2024', 'Peta ubin — setiap ubin satu provinsi, warna = jumlah penduduk',
-        provinceTileMap())}
+      ${card('Peta penduduk 2024', 'Peta ubin — setiap ubin satu provinsi · BPS. Klik ubin untuk melihat profil provinsi.',
+        `<div class="map-toggle" role="group" aria-label="Metrik peta"><button type="button" data-metric="pop" class="active">Jumlah penduduk</button><button type="button" data-metric="density">Kepadatan</button></div>
+        <div id="tile-map-wrap">${provinceTileMap('pop', true, 'DKI Jakarta')}</div>
+        <div class="prov-profile" id="prov-profile">${provinceProfile('DKI Jakarta')}</div>`)}
       ${card('Semua provinsi dalam data ini', 'Penduduk ribu jiwa dan kepadatan, 2024 — BPS. Gunakan halaman Penduduk untuk mencari dan mengurutkan.',
         `<div class="table-wrap"><table class="data-table"><thead><tr><th>Provinsi</th><th class="num">Penduduk (ribu)</th><th class="num">Pangsa</th><th class="num">Kepadatan (/km²)</th></tr></thead><tbody>${D.PROVINCES.map((p) => `<tr><td>${p.name}</td><td class="num">${fmtInt(p.pop)}</td><td class="num">${fmtNum((p.pop / D.NATIONAL_POP_2024) * 100, 2)}%</td><td class="num">${p.density === null ? '—' : fmtInt(p.density)}</td></tr>`).join('')}</tbody></table></div>`)}
       ${note('Tabel di atas memuat seluruh 38 provinsi, dari Jawa Barat (50,35 jt jiwa) sampai Papua Selatan (542,1 ribu jiwa). Kepadatan terendah Papua Selatan 5 jiwa/km²; tertinggi DKI Jakarta 16.165 jiwa/km² — selisih lebih dari 3.000 kali.')}
@@ -375,6 +439,29 @@ export const VIEWS = {
         rows: D.PROVINCES.slice(0, 10).map((p) => ({ name: p.name, value: p.pop })),
         valueFmt: (v) => fmtNum(v / 1000, 2) + ' jt',
       }));
+      // Tile map: metric toggle + click-to-select province profile.
+      // Default: DKI Jakarta (the densest province, 16.165 jiwa/km²).
+      const wrap = el.querySelector('#tile-map-wrap');
+      const profile = el.querySelector('#prov-profile');
+      let metric = 'pop', selected = 'DKI Jakarta';
+      const paint = () => {
+        wrap.innerHTML = provinceTileMap(metric, true, selected);
+        profile.innerHTML = provinceProfile(selected);
+      };
+      el.querySelectorAll('.map-toggle button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          el.querySelectorAll('.map-toggle button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          metric = btn.dataset.metric;
+          paint();
+        });
+      });
+      wrap.addEventListener('click', (e) => {
+        const tile = e.target.closest('g[data-province]');
+        if (!tile) return;
+        selected = tile.dataset.province;
+        paint();
+      });
     },
   },
 

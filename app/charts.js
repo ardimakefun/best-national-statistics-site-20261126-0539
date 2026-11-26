@@ -40,18 +40,27 @@ export function fmtInt(v) {
 
 // A line chart with labelled axes, a dotted grid, point values and an optional
 // dashed projection segment (points flagged projected: true).
-export function lineChart({ points, width = 760, height = 300, unit = '', yDecimals = 2, color = '#0e6b4f', zeroLine = false }) {
+// bands: [{ y0, y1, label }] draws a shaded target band (e.g. the BI inflation
+// target 1.5–3.5%) with dashed edges and a small label at the right edge.
+export function lineChart({ points, width = 760, height = 300, unit = '', yDecimals = 2, color = '#0e6b4f', zeroLine = false, bands = [] }) {
   const padL = 56, padR = 14, padT = 14, padB = 30;
   const w = width - padL - padR, h = height - padT - padB;
   const values = points.map((p) => p.value);
   let min = Math.min(...values), max = Math.max(...values);
   if (zeroLine) min = Math.min(min, 0);
+  for (const b of bands) { min = Math.min(min, b.y0); max = Math.max(max, b.y1); }
   const span = max - min || 1;
   min -= span * 0.08; max += span * 0.12;
   const x = (i) => padL + (i / (points.length - 1)) * w;
   const y = (v) => padT + (1 - (v - min) / (max - min)) * h;
 
   const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, class: 'chart', role: 'img', 'aria-label': 'Grafik garis' });
+  for (const b of bands) {
+    svg.appendChild(svgEl('rect', { x: padL, y: y(b.y1), width: w, height: Math.max(1, y(b.y0) - y(b.y1)), class: 'band' }));
+    svg.appendChild(svgEl('line', { x1: padL, x2: width - padR, y1: y(b.y0), y2: y(b.y0), class: 'band-edge' }));
+    svg.appendChild(svgEl('line', { x1: padL, x2: width - padR, y1: y(b.y1), y2: y(b.y1), class: 'band-edge' }));
+    svg.appendChild(svgEl('text', { x: width - padR - 4, y: y(b.y1) + 13, class: 'band-label', 'text-anchor': 'end' }, b.label));
+  }
   for (const t of axisTicks(min, max)) {
     svg.appendChild(svgEl('line', { x1: padL, x2: width - padR, y1: y(t), y2: y(t), class: 'grid' }));
     svg.appendChild(svgEl('text', { x: padL - 8, y: y(t) + 4, class: 'axis', 'text-anchor': 'end' }, fmtNum(t, yDecimals) + unit));
@@ -143,6 +152,21 @@ export function donutChart({ slices, width = 340, height = 260, totalLabel = 'To
   wrap.appendChild(svg);
   wrap.appendChild(legend);
   return wrap;
+}
+
+// A tiny sparkline for KPI cards: a polyline of the series' values, with a
+// dot on the latest point. Values come from data.js; nothing is invented.
+// Returns an SVG string (not a DOM node) so it can be embedded in templates.
+export function sparkline(values, { width = 120, height = 36, color = '#0e6b4f' } = {}) {
+  if (!values || values.length < 2) return '';
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = max - min || 1;
+  const padX = 3, padY = 4;
+  const x = (i) => padX + (i / (values.length - 1)) * (width - padX * 2);
+  const y = (v) => padY + (1 - (v - min) / span) * (height - padY * 2);
+  const d = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const lx = x(values.length - 1), ly = y(values[values.length - 1]);
+  return `<svg class="kpi-spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="${color}"/></svg>`;
 }
 
 // Horizontal bars, for ranked lists such as provinces.
